@@ -32,9 +32,13 @@ pub struct Tile {
     pub dependencies: Vec<String>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Polarity { Positive, Negative, Neutral }
-impl Default for Polarity { fn default() -> Self { Polarity::Neutral } }
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub enum Polarity {
+    Positive,
+    Negative,
+    #[default]
+    Neutral,
+}
 
 #[derive(Debug, Clone)]
 pub struct Provenance {
@@ -43,7 +47,13 @@ pub struct Provenance {
     pub source_room: String,
 }
 impl Default for Provenance {
-    fn default() -> Self { Provenance { created_by: "unknown".into(), validation_method: "none".into(), source_room: "".into() } }
+    fn default() -> Self {
+        Provenance {
+            created_by: "unknown".into(),
+            validation_method: "none".into(),
+            source_room: "".into(),
+        }
+    }
 }
 
 // --- Validation Gates (mirrors plato-tile-validate) ---
@@ -51,20 +61,32 @@ impl Default for Provenance {
 pub struct ValidationGate;
 
 impl ValidationGate {
-    pub fn confidence(tile: &Tile) -> bool { tile.confidence >= 0.3 }
+    pub fn confidence(tile: &Tile) -> bool {
+        tile.confidence >= 0.3
+    }
     pub fn content_length(tile: &Tile) -> bool {
         tile.question.len() >= 10 && tile.answer.len() >= 10
     }
-    pub fn domain_format(tile: &Tile) -> bool { !tile.domain.is_empty() }
+    pub fn domain_format(tile: &Tile) -> bool {
+        !tile.domain.is_empty()
+    }
     pub fn freshness(tile: &Tile, now: u64) -> bool {
         now.saturating_sub(tile.created_at) < 30 * 24 * 3600 // 30 days
     }
     pub fn validate_all(tile: &Tile, now: u64) -> (bool, Vec<&'static str>) {
         let mut failures = Vec::new();
-        if !Self::confidence(tile) { failures.push("confidence"); }
-        if !Self::content_length(tile) { failures.push("content_length"); }
-        if !Self::domain_format(tile) { failures.push("domain_format"); }
-        if !Self::freshness(tile, now) { failures.push("freshness"); }
+        if !Self::confidence(tile) {
+            failures.push("confidence");
+        }
+        if !Self::content_length(tile) {
+            failures.push("content_length");
+        }
+        if !Self::domain_format(tile) {
+            failures.push("domain_format");
+        }
+        if !Self::freshness(tile, now) {
+            failures.push("freshness");
+        }
         (failures.is_empty(), failures)
     }
 }
@@ -76,7 +98,9 @@ pub struct TileScorer;
 impl TileScorer {
     pub fn score(tile: &Tile, query: &str, now: u64) -> f64 {
         let keyword = Self::keyword_match(tile, query);
-        if keyword < 0.01 { return 0.0; }
+        if keyword < 0.01 {
+            return 0.0;
+        }
 
         let temporal = Self::temporal_signal(tile, now);
         let frequency = Self::frequency_signal(tile);
@@ -84,15 +108,24 @@ impl TileScorer {
         let domain = 0.8; // assume relevant domain
         let controversy = Self::controversy_signal(tile);
 
-        keyword * 0.30 + belief * 0.25 + domain * 0.20 +
-        temporal * 0.15 + frequency * 0.10 + controversy * 0.10
+        keyword * 0.30
+            + belief * 0.25
+            + domain * 0.20
+            + temporal * 0.15
+            + frequency * 0.10
+            + controversy * 0.10
     }
 
     fn keyword_match(tile: &Tile, query: &str) -> f64 {
         let q_words: std::collections::HashSet<&str> = query.split_whitespace().collect();
-        let t_words: std::collections::HashSet<&str> =
-            tile.question.split_whitespace().chain(tile.answer.split_whitespace()).collect();
-        if q_words.is_empty() || t_words.is_empty() { return 0.0; }
+        let t_words: std::collections::HashSet<&str> = tile
+            .question
+            .split_whitespace()
+            .chain(tile.answer.split_whitespace())
+            .collect();
+        if q_words.is_empty() || t_words.is_empty() {
+            return 0.0;
+        }
         let intersection = q_words.intersection(&t_words).count();
         intersection as f64 / q_words.len().max(t_words.len()) as f64
     }
@@ -107,7 +140,9 @@ impl TileScorer {
     }
 
     fn controversy_signal(tile: &Tile) -> f64 {
-        if tile.challenge_count == 0 { return 0.0; }
+        if tile.challenge_count == 0 {
+            return 0.0;
+        }
         // Tiles that survived challenges get a bonus
         (tile.challenge_count as f64 * 0.05).min(0.3)
     }
@@ -128,17 +163,32 @@ pub struct TileStore {
 }
 
 impl TileStore {
-    pub fn new() -> Self { TileStore { tiles: HashMap::new() } }
+    pub fn new() -> Self {
+        TileStore {
+            tiles: HashMap::new(),
+        }
+    }
 
     pub fn insert(&mut self, tile: Tile, now: u64) -> u32 {
         let version = self.next_version(&tile.id);
-        let stored = StoredTile { tile, version, parent_version: if version > 1 { Some(version - 1) } else { None }, stored_at: now };
-        self.tiles.entry(stored.tile.id.clone()).or_default().push(stored);
+        let stored = StoredTile {
+            tile,
+            version,
+            parent_version: if version > 1 { Some(version - 1) } else { None },
+            stored_at: now,
+        };
+        self.tiles
+            .entry(stored.tile.id.clone())
+            .or_default()
+            .push(stored);
         version
     }
 
     fn next_version(&self, id: &str) -> u32 {
-        self.tiles.get(id).map(|v| v.last().map(|s| s.version + 1).unwrap_or(1)).unwrap_or(1)
+        self.tiles
+            .get(id)
+            .map(|v| v.last().map(|s| s.version + 1).unwrap_or(1))
+            .unwrap_or(1)
     }
 
     pub fn get_latest(&self, id: &str) -> Option<&StoredTile> {
@@ -146,7 +196,9 @@ impl TileStore {
     }
 
     pub fn get_version(&self, id: &str, version: u32) -> Option<&StoredTile> {
-        self.tiles.get(id).and_then(|v| v.iter().find(|s| s.version == version))
+        self.tiles
+            .get(id)
+            .and_then(|v| v.iter().find(|s| s.version == version))
     }
 
     pub fn version_count(&self, id: &str) -> usize {
@@ -158,6 +210,12 @@ impl TileStore {
     }
 }
 
+impl Default for TileStore {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 // --- Dedup (mirrors plato-tile-dedup v2) ---
 
 pub struct TileDedup;
@@ -165,18 +223,23 @@ pub struct TileDedup;
 impl TileDedup {
     pub fn is_duplicate(a: &Tile, b: &Tile) -> bool {
         // Stage 1: exact content match
-        if a.question == b.question && a.answer == b.answer { return true; }
+        if a.question == b.question && a.answer == b.answer {
+            return true;
+        }
         // Stage 2: keyword Jaccard
         let jaccard = Self::jaccard(&a.question, &b.question);
-        if jaccard > 0.9 { return true; }
-        false
+        jaccard > 0.9
     }
 
     fn jaccard(a: &str, b: &str) -> f64 {
         let sa: std::collections::HashSet<&str> = a.split_whitespace().collect();
         let sb: std::collections::HashSet<&str> = b.split_whitespace().collect();
-        if sa.is_empty() && sb.is_empty() { return 1.0; }
-        if sa.is_empty() || sb.is_empty() { return 0.0; }
+        if sa.is_empty() && sb.is_empty() {
+            return 1.0;
+        }
+        if sa.is_empty() || sb.is_empty() {
+            return 0.0;
+        }
         let intersection = sa.intersection(&sb).count();
         let union = sa.union(&sb).count();
         intersection as f64 / union as f64
@@ -200,10 +263,18 @@ pub struct TileVersion;
 impl TileVersion {
     pub fn diff(a: &Tile, b: &Tile) -> Vec<String> {
         let mut changes = Vec::new();
-        if a.question != b.question { changes.push("question_changed".into()); }
-        if a.answer != b.answer { changes.push("answer_changed".into()); }
-        if a.domain != b.domain { changes.push("domain_changed".into()); }
-        if (a.confidence - b.confidence).abs() > 0.01 { changes.push("confidence_changed".into()); }
+        if a.question != b.question {
+            changes.push("question_changed".into());
+        }
+        if a.answer != b.answer {
+            changes.push("answer_changed".into());
+        }
+        if a.domain != b.domain {
+            changes.push("domain_changed".into());
+        }
+        if (a.confidence - b.confidence).abs() > 0.01 {
+            changes.push("confidence_changed".into());
+        }
         changes
     }
 }
@@ -214,7 +285,10 @@ pub struct TileCascade;
 
 impl TileCascade {
     pub fn dependents_of<'a>(tile_id: &str, all_tiles: &'a [Tile]) -> Vec<&'a Tile> {
-        all_tiles.iter().filter(|t| t.dependencies.contains(&tile_id.to_string())).collect()
+        all_tiles
+            .iter()
+            .filter(|t| t.dependencies.contains(&tile_id.to_string()))
+            .collect()
     }
 }
 
@@ -226,7 +300,12 @@ pub struct Pipeline {
 }
 
 impl Pipeline {
-    pub fn new() -> Self { Pipeline { store: TileStore::new(), tiles: Vec::new() } }
+    pub fn new() -> Self {
+        Pipeline {
+            store: TileStore::new(),
+            tiles: Vec::new(),
+        }
+    }
 
     /// Full pipeline: validate → score → store → dedup → version
     pub fn process(&mut self, tile: Tile, query: &str, now: u64) -> PipelineResult {
@@ -240,7 +319,10 @@ impl Pipeline {
         let score = TileScorer::score(&tile, query, now);
 
         // Step 3: Dedup check
-        let is_dup = self.tiles.iter().any(|existing| TileDedup::is_duplicate(existing, &tile));
+        let is_dup = self
+            .tiles
+            .iter()
+            .any(|existing| TileDedup::is_duplicate(existing, &tile));
 
         // Step 4: Store
         let version = self.store.insert(tile.clone(), now);
@@ -256,9 +338,12 @@ impl Pipeline {
 
     /// Search across all stored tiles
     pub fn search(&self, query: &str, now: u64) -> Vec<(f64, &Tile)> {
-        self.store.all_latest().iter().map(|stored| {
-            (TileScorer::score(&stored.tile, query, now), &stored.tile)
-        }).filter(|(s, _)| *s > 0.0).collect()
+        self.store
+            .all_latest()
+            .iter()
+            .map(|stored| (TileScorer::score(&stored.tile, query, now), &stored.tile))
+            .filter(|(s, _)| *s > 0.0)
+            .collect()
     }
 
     /// Get a tile by ID
@@ -272,21 +357,51 @@ impl Pipeline {
     }
 }
 
+impl Default for Pipeline {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 pub enum PipelineResult {
-    Accepted { tile_id: String, score: f64, version: u32, is_duplicate: bool },
-    Rejected { failures: Vec<&'static str> },
+    Accepted {
+        tile_id: String,
+        score: f64,
+        version: u32,
+        is_duplicate: bool,
+    },
+    Rejected {
+        failures: Vec<&'static str>,
+    },
 }
 
+#[cfg(test)]
 fn now() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
 }
 
+#[cfg(test)]
 fn make_tile(id: &str, q: &str, a: &str, domain: &str, conf: f64) -> Tile {
     let n = now();
-    Tile { id: id.into(), question: q.into(), answer: a.into(), domain: domain.into(),
-        confidence: conf, polarity: Polarity::Neutral, tags: vec![],
-        created_at: n, refreshed_at: n, use_count: 0, success_rate: 1.0,
-        challenge_count: 0, provenance: Provenance::default(), dependencies: vec![] }
+    Tile {
+        id: id.into(),
+        question: q.into(),
+        answer: a.into(),
+        domain: domain.into(),
+        confidence: conf,
+        polarity: Polarity::Neutral,
+        tags: vec![],
+        created_at: n,
+        refreshed_at: n,
+        use_count: 0,
+        success_rate: 1.0,
+        challenge_count: 0,
+        provenance: Provenance::default(),
+        dependencies: vec![],
+    }
 }
 
 #[cfg(test)]
@@ -296,7 +411,13 @@ mod tests {
     #[test]
     fn test_full_pipeline_accept_valid_tile() {
         let mut p = Pipeline::new();
-        let tile = make_tile("t1", "What is constraint theory?", "Geometric snapping for deterministic computation.", "constraint_theory", 0.9);
+        let tile = make_tile(
+            "t1",
+            "What is constraint theory?",
+            "Geometric snapping for deterministic computation.",
+            "constraint_theory",
+            0.9,
+        );
         let result = p.process(tile, "constraint theory", now());
         match result {
             PipelineResult::Accepted { score, version, .. } => {
@@ -336,11 +457,23 @@ mod tests {
     #[test]
     fn test_full_pipeline_versioning() {
         let mut p = Pipeline::new();
-        let t1 = make_tile("v1", "What is PLATO?", "Training pipeline for agents.", "plato", 0.9);
+        let t1 = make_tile(
+            "v1",
+            "What is PLATO?",
+            "Training pipeline for agents.",
+            "plato",
+            0.9,
+        );
         p.process(t1, "plato", now());
         assert_eq!(p.history("v1"), 1);
 
-        let t2 = make_tile("v1", "What is PLATO?", "Training pipeline with tiles, rooms, and ensigns.", "plato", 0.95);
+        let t2 = make_tile(
+            "v1",
+            "What is PLATO?",
+            "Training pipeline with tiles, rooms, and ensigns.",
+            "plato",
+            0.95,
+        );
         p.process(t2, "plato", now());
         assert_eq!(p.history("v1"), 2);
 
@@ -352,10 +485,22 @@ mod tests {
     #[test]
     fn test_full_pipeline_dedup_detection() {
         let mut p = Pipeline::new();
-        let t1 = make_tile("d1", "What is deadband?", "P0/P1/P2 priority protocol.", "deadband", 0.9);
+        let t1 = make_tile(
+            "d1",
+            "What is deadband?",
+            "P0/P1/P2 priority protocol.",
+            "deadband",
+            0.9,
+        );
         p.process(t1, "deadband", now());
 
-        let t2 = make_tile("d2", "What is deadband?", "P0/P1/P2 priority protocol.", "deadband", 0.9);
+        let t2 = make_tile(
+            "d2",
+            "What is deadband?",
+            "P0/P1/P2 priority protocol.",
+            "deadband",
+            0.9,
+        );
         let result = p.process(t2, "deadband", now());
         match result {
             PipelineResult::Accepted { is_duplicate, .. } => {
@@ -368,9 +513,27 @@ mod tests {
     #[test]
     fn test_full_pipeline_search_ranks_correctly() {
         let mut p = Pipeline::new();
-        p.process(make_tile("s1", "What is flux?", "Bytecode runtime.", "flux", 0.8), "flux", now());
-        p.process(make_tile("s2", "What is fishing?", "Catching fish.", "fishing", 0.9), "flux", now());
-        p.process(make_tile("s3", "What is flux runtime?", "Deterministic bytecode VM.", "flux", 0.9), "flux runtime", now());
+        p.process(
+            make_tile("s1", "What is flux?", "Bytecode runtime.", "flux", 0.8),
+            "flux",
+            now(),
+        );
+        p.process(
+            make_tile("s2", "What is fishing?", "Catching fish.", "fishing", 0.9),
+            "flux",
+            now(),
+        );
+        p.process(
+            make_tile(
+                "s3",
+                "What is flux runtime?",
+                "Deterministic bytecode VM.",
+                "flux",
+                0.9,
+            ),
+            "flux runtime",
+            now(),
+        );
 
         let results = p.search("flux runtime", now());
         assert!(results.len() >= 1);
@@ -381,7 +544,13 @@ mod tests {
     #[test]
     fn test_full_pipeline_controversy_boost() {
         let mut p = Pipeline::new();
-        let mut tile = make_tile("c1", "What is LoRA?", "Low-rank adaptation for fine-tuning.", "training", 0.9);
+        let mut tile = make_tile(
+            "c1",
+            "What is LoRA?",
+            "Low-rank adaptation for fine-tuning.",
+            "training",
+            0.9,
+        );
         tile.challenge_count = 5;
         p.process(tile, "lora training adaptation", now());
 
@@ -393,7 +562,13 @@ mod tests {
     #[test]
     fn test_full_pipeline_dependency_cascade() {
         let mut p = Pipeline::new();
-        let mut t1 = make_tile("dep1", "What is a tile?", "Atomic knowledge unit.", "plato", 0.9);
+        let mut t1 = make_tile(
+            "dep1",
+            "What is a tile?",
+            "Atomic knowledge unit.",
+            "plato",
+            0.9,
+        );
         t1.dependencies = vec!["dep0".into()]; // depends on dep0
         p.process(t1, "tile", now());
 
@@ -410,16 +585,76 @@ mod tests {
     fn test_full_pipeline_ten_tiles() {
         let mut p = Pipeline::new();
         let tiles = vec![
-            make_tile("batch1", "What is constraint theory?", "Geometric snapping.", "constraint_theory", 0.9),
-            make_tile("batch2", "What is deadband protocol?", "P0 rocks, P1 channels, P2 optimize.", "deadband", 0.85),
-            make_tile("batch3", "What is a holodeck?", "MUD environment for agents.", "holodeck", 0.8),
-            make_tile("batch4", "What is flux?", "Deterministic bytecode runtime.", "flux", 0.9),
-            make_tile("batch5", "What is an ensign?", "Compressed expertise adapter.", "plato", 0.85),
-            make_tile("batch6", "What is a tile?", "Atomic Q/A knowledge unit.", "plato", 0.95),
-            make_tile("batch7", "What is a room?", "Thematic tile collection.", "plato", 0.9),
-            make_tile("batch8", "What is the forge?", "GPU training pipeline.", "training", 0.8),
-            make_tile("batch9", "What is lab guard?", "Hypothesis gating.", "training", 0.85),
-            make_tile("batch10", "What is ghost tile?", "Decayed inactive knowledge.", "plato", 0.8),
+            make_tile(
+                "batch1",
+                "What is constraint theory?",
+                "Geometric snapping.",
+                "constraint_theory",
+                0.9,
+            ),
+            make_tile(
+                "batch2",
+                "What is deadband protocol?",
+                "P0 rocks, P1 channels, P2 optimize.",
+                "deadband",
+                0.85,
+            ),
+            make_tile(
+                "batch3",
+                "What is a holodeck?",
+                "MUD environment for agents.",
+                "holodeck",
+                0.8,
+            ),
+            make_tile(
+                "batch4",
+                "What is flux?",
+                "Deterministic bytecode runtime.",
+                "flux",
+                0.9,
+            ),
+            make_tile(
+                "batch5",
+                "What is an ensign?",
+                "Compressed expertise adapter.",
+                "plato",
+                0.85,
+            ),
+            make_tile(
+                "batch6",
+                "What is a tile?",
+                "Atomic Q/A knowledge unit.",
+                "plato",
+                0.95,
+            ),
+            make_tile(
+                "batch7",
+                "What is a room?",
+                "Thematic tile collection.",
+                "plato",
+                0.9,
+            ),
+            make_tile(
+                "batch8",
+                "What is the forge?",
+                "GPU training pipeline.",
+                "training",
+                0.8,
+            ),
+            make_tile(
+                "batch9",
+                "What is lab guard?",
+                "Hypothesis gating.",
+                "training",
+                0.85,
+            ),
+            make_tile(
+                "batch10",
+                "What is ghost tile?",
+                "Decayed inactive knowledge.",
+                "plato",
+                0.8,
+            ),
         ];
         let mut accepted = 0;
         for tile in tiles {
@@ -443,7 +678,13 @@ mod tests {
 
     #[test]
     fn test_scorer_keyword_gating() {
-        let tile = make_tile("kg", "What is quantum computing?", "Qubits and superposition.", "physics", 0.9);
+        let tile = make_tile(
+            "kg",
+            "What is quantum computing?",
+            "Qubits and superposition.",
+            "physics",
+            0.9,
+        );
         let score_relevant = TileScorer::score(&tile, "quantum computing qubits", now());
         let score_irrelevant = TileScorer::score(&tile, "fishing boats anchors", now());
         assert!(score_relevant > 0.1);
@@ -452,11 +693,29 @@ mod tests {
 
     #[test]
     fn test_dedup_exact_and_fuzzy() {
-        let a = make_tile("da", "What is flux?", "Bytecode runtime for agents.", "flux", 0.9);
-        let b = make_tile("db", "What is flux?", "Bytecode runtime for agents.", "flux", 0.9);
-        let c = make_tile("dc", "What is flux runtime?", "Bytecode VM for deterministic execution.", "flux", 0.9);
+        let a = make_tile(
+            "da",
+            "What is flux?",
+            "Bytecode runtime for agents.",
+            "flux",
+            0.9,
+        );
+        let b = make_tile(
+            "db",
+            "What is flux?",
+            "Bytecode runtime for agents.",
+            "flux",
+            0.9,
+        );
+        let c = make_tile(
+            "dc",
+            "What is flux runtime?",
+            "Bytecode VM for deterministic execution.",
+            "flux",
+            0.9,
+        );
         assert!(TileDedup::is_duplicate(&a, &b)); // exact match
-        // c is different enough
+                                                  // c is different enough
         let batch = vec![a, b, c];
         assert_eq!(TileDedup::dedup_batch(&batch).len(), 2); // a + c
     }
